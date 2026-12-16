@@ -33,6 +33,7 @@ jobs:
           push: true
           tags: |
             ghcr.io/ahmedmostafakhatab/gromacs-md-worker:latest
+            ghcr.io/ahmedmostafakhatab/gromacs-md-worker:v2
             ghcr.io/ahmedmostafakhatab/gromacs-md-worker:2025.5-cuda12.8
           cache-from: type=gha
           cache-to: type=gha,mode=max
