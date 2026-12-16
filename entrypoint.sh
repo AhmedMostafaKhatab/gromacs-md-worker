@@ -128,6 +128,13 @@ if [ -f ALREADY_DONE ]; then
 fi
 
 upload_files() {
+  # Keep stable artifact names even when -noappend creates md.partNNNN.*.
+  for ext in log edr xtc gro; do
+    if [ ! -s "${DEFFNM}.${ext}" ]; then
+      latest=$(ls -1t "${DEFFNM}.part"*."${ext}" 2>/dev/null | head -1 || true)
+      [ -n "$latest" ] && cp -f "$latest" "${DEFFNM}.${ext}"
+    fi
+  done
   python3 - <<'PY'
 import os, glob
 from huggingface_hub import HfApi, CommitOperationAdd
