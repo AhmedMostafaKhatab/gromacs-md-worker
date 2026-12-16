@@ -25,7 +25,9 @@ RUN cmake -S "/tmp/build/gromacs-${GMX_VER}" -B /tmp/build/obj -GNinja \
       -DGMX_MPI=OFF \
       -DGMX_OPENMP=ON \
       -DGMX_DOUBLE=OFF \
+      -DBUILD_TESTING=OFF \
       -DGMX_BUILD_UNITTESTS=OFF \
+      -DGMX_INSTALL_NBLIB_API=OFF \
       -DGMX_INSTALL_LEGACY_API=OFF \
     && cmake --build /tmp/build/obj -j"$(nproc)" \
     && cmake --install /tmp/build/obj
