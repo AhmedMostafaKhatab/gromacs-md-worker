@@ -32,7 +32,7 @@ jobs:
           context: .
           push: true
           tags: |
-            ghcr.io/abdelsattarabdelsattarmousa/gromacs-md-worker:latest
-            ghcr.io/abdelsattarabdelsattarmousa/gromacs-md-worker:2025.5-cuda12.8
+            ghcr.io/ahmedmostafakhatab/gromacs-md-worker:latest
+            ghcr.io/ahmedmostafakhatab/gromacs-md-worker:2025.5-cuda12.8
           cache-from: type=gha
           cache-to: type=gha,mode=max
