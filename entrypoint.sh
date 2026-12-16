@@ -186,8 +186,17 @@ notify "$EVENT" "▶️ GROMACS MD ${RESUME_NOTE}" "Production simulation is run
 SYNC_PID=$!
 trap 'kill $SYNC_PID 2>/dev/null || true' EXIT
 
-# shellcheck disable=SC2086
-gmx mdrun -deffnm "$DEFFNM" -cpi "${DEFFNM}.cpt" -cpt "$CPT_MIN" -append -ntmpi 1 -ntomp "$THREADS" $EXTRA_GMX_FLAGS
+# A fresh run must not use -append with a missing checkpoint. GROMACS exits
+# with an error in that case, which can otherwise look like a Salad restart.
+if [ -f "${DEFFNM}.cpt" ]; then
+  RESUME_NOTE="Resumed"
+  EVENT="resume"
+  # shellcheck disable=SC2086
+  gmx mdrun -deffnm "$DEFFNM" -cpi "${DEFFNM}.cpt" -cpt "$CPT_MIN" -append -ntmpi 1 -ntomp "$THREADS" $EXTRA_GMX_FLAGS
+else
+  # shellcheck disable=SC2086
+  gmx mdrun -deffnm "$DEFFNM" -cpt "$CPT_MIN" -ntmpi 1 -ntomp "$THREADS" $EXTRA_GMX_FLAGS
+fi
 
 kill "$SYNC_PID" 2>/dev/null || true
 PERF=$(grep -E "^Performance:" "${DEFFNM}.log" | tail -1 || echo "Performance: unknown")
