@@ -46,7 +46,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY --from=builder /opt/gromacs /opt/gromacs
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh && chmod +x /usr/local/bin/entrypoint.sh
+COPY discord_notify.py /usr/local/bin/discord_notify.py
+RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh /usr/local/bin/discord_notify.py \
+    && chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/discord_notify.py
 
 WORKDIR /work
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
