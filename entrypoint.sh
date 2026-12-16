@@ -113,12 +113,11 @@ else:
     os.replace(local_tpr, f"/work/run/{deffnm}.tpr")
     print(f"Downloaded TPR -> /work/run/{deffnm}.tpr")
     if not bench:
-        for ext in ("cpt", "xtc", "edr", "log"):
-            remote = f"{subdir}/{deffnm}.{ext}"
-            if remote in files:
-                p = hf_hub_download(repo_id=repo, repo_type="dataset", filename=remote, token=token, local_dir="/work/dl")
-                os.replace(p, f"/work/run/{deffnm}.{ext}")
-                print(f"Restored {remote}")
+        remote_cpt = f"{subdir}/{deffnm}.cpt"
+        if remote_cpt in files:
+            p = hf_hub_download(repo_id=repo, repo_type="dataset", filename=remote_cpt, token=token, local_dir="/work/dl")
+            os.replace(p, f"/work/run/{deffnm}.cpt")
+            print(f"Restored {remote_cpt}")
 PY
 
 if [ -f ALREADY_DONE ]; then
@@ -131,7 +130,7 @@ fi
 upload_files() {
   python3 - <<'PY'
 import os, glob
-from huggingface_hub import HfApi
+from huggingface_hub import HfApi, CommitOperationAdd
 
 repo = os.environ["HF_REPO"]
 token = os.environ["HF_TOKEN"]
@@ -139,19 +138,36 @@ subdir = os.environ.get("HF_SUBDIR", "runs/salad").strip("/")
 deffnm = os.environ.get("DEFFNM", "md")
 api = HfApi(token=token)
 
-for ext in ("cpt", "log", "edr", "xtc", "gro"):
-    fn = f"{deffnm}.{ext}"
-    if os.path.exists(fn) and os.path.getsize(fn) > 0:
-        try:
-            api.upload_file(
-                path_or_fileobj=fn,
-                path_in_repo=f"{subdir}/{fn}",
-                repo_id=repo,
-                repo_type="dataset",
-            )
-            print(f"Uploaded {fn} -> {subdir}/{fn}")
-        except Exception as e:
-            print(f"Upload failed for {fn}: {e}")
+patterns = [
+    f"{deffnm}.cpt",
+    f"{deffnm}.gro",
+    f"{deffnm}.log",
+    f"{deffnm}.edr",
+    f"{deffnm}.xtc",
+    f"{deffnm}.part*.log",
+    f"{deffnm}.part*.edr",
+    f"{deffnm}.part*.xtc",
+    f"{deffnm}.part*.gro",
+]
+seen = set()
+ops = []
+for pat in patterns:
+    for fn in sorted(glob.glob(pat)):
+        if fn not in seen and os.path.isfile(fn) and os.path.getsize(fn) > 0:
+            seen.add(fn)
+            ops.append(CommitOperationAdd(path_in_repo=f"{subdir}/{fn}", path_or_fileobj=fn))
+
+if ops:
+    try:
+        api.create_commit(
+            repo_id=repo,
+            repo_type="dataset",
+            operations=ops,
+            commit_message=f"Sync {subdir}/{deffnm} ({len(ops)} files)",
+        )
+        print(f"Uploaded {len(ops)} files in 1 commit -> {subdir}/: {sorted(seen)}")
+    except Exception as e:
+        print(f"Batch upload failed: {e}")
 PY
 }
 
@@ -186,20 +202,24 @@ notify "$EVENT" "▶️ GROMACS MD ${RESUME_NOTE}" "Production simulation is run
 SYNC_PID=$!
 trap 'kill $SYNC_PID 2>/dev/null || true' EXIT
 
-# A fresh run must not use -append with a missing checkpoint. GROMACS exits
-# with an error in that case, which can otherwise look like a Salad restart.
+# Use -noappend on resume so ephemeral-node restarts only need md.cpt (never fails
+# due to missing/truncated prior xtc/edr/log and avoids re-downloading huge trajectories).
 if [ -f "${DEFFNM}.cpt" ]; then
   RESUME_NOTE="Resumed"
   EVENT="resume"
   # shellcheck disable=SC2086
-  gmx mdrun -deffnm "$DEFFNM" -cpi "${DEFFNM}.cpt" -cpt "$CPT_MIN" -append -ntmpi 1 -ntomp "$THREADS" $EXTRA_GMX_FLAGS
+  gmx mdrun -deffnm "$DEFFNM" -cpi "${DEFFNM}.cpt" -cpt "$CPT_MIN" -noappend -ntmpi 1 -ntomp "$THREADS" $EXTRA_GMX_FLAGS
 else
   # shellcheck disable=SC2086
-  gmx mdrun -deffnm "$DEFFNM" -cpt "$CPT_MIN" -ntmpi 1 -ntomp "$THREADS" $EXTRA_GMX_FLAGS
+  gmx mdrun -deffnm "$DEFFNM" -cpt "$CPT_MIN" -noappend -ntmpi 1 -ntomp "$THREADS" $EXTRA_GMX_FLAGS
 fi
 
 kill "$SYNC_PID" 2>/dev/null || true
-PERF=$(grep -E "^Performance:" "${DEFFNM}.log" | tail -1 || echo "Performance: unknown")
+LAST_LOG=$(ls -1t "${DEFFNM}"*.log 2>/dev/null | head -1 || echo "${DEFFNM}.log")
+PERF=$(grep -E "^Performance:" "$LAST_LOG" 2>/dev/null | tail -1 || echo "Performance: unknown")
+# Also copy final part*.gro to ${DEFFNM}.gro so ALREADY_DONE check works uniformly
+FINAL_GRO=$(ls -1t "${DEFFNM}".part*.gro 2>/dev/null | head -1 || true)
+[ -n "$FINAL_GRO" ] && [ ! -f "${DEFFNM}.gro" ] && cp "$FINAL_GRO" "${DEFFNM}.gro"
 upload_files
 notify complete "🎉 GROMACS MD Complete" "Results were uploaded to Hugging Face." "${RESUME_NOTE}" "$PERF" "finished" "requested"
 STOP_RESULT=$(salad_self_stop)
